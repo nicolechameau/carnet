@@ -1,0 +1,23 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#130F0E"><title>Carnet</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Carnet"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#130F0E;color:#F6EBCF;font:17px/1.5 Georgia,serif;padding:24px}form{width:100%;max-width:340px}h1{font-size:34px;font-style:italic;margin:0 0 20px}label{display:block;margin-bottom:6px}input[type=password]{width:100%;font-size:17px;padding:12px;border:1px solid #8a7a5c;border-radius:4px;background:#fff8e6;color:#130F0E}.r{display:flex;gap:10px;align-items:center;margin:16px 0;font-size:15px}.r input{width:20px;height:20px}button{width:100%;font:inherit;padding:12px;border:0;border-radius:4px;background:#A93226;color:#fff}button:disabled{opacity:.6}#m{min-height:3em;margin-top:14px;font-size:15px}</style></head><body>
+<form id="f" hidden><h1>Carnet</h1><label for="p">Mot de passe</label><input id="p" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required><label class="r"><input id="k" type="checkbox" checked> Rester déverrouillé sur cet appareil</label><button id="b">Ouvrir</button><div id="m" role="status"></div></form>
+<script>(() => {
+const $=id=>document.getElementById(id), ITER=1000000;
+const db=()=>new Promise((ok,ko)=>{const r=indexedDB.open('carnet-cle',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});
+const store=async(mode,fn)=>{const d=await db();return new Promise((ok,ko)=>{const t=d.transaction('k',mode),q=fn(t.objectStore('k'));t.oncomplete=()=>{d.close();ok(q.result)};t.onerror=()=>ko(t.error)})};
+let file;
+const load=async()=>{if(file)return file;const r=await fetch('carnet.bin',{cache:'no-cache'});if(!r.ok)throw new Error('reseau');const b=new Uint8Array(await r.arrayBuffer());return file={salt:b.slice(4,20),iv:b.slice(20,32),data:b.slice(32)}};
+const open=async(key,f)=>new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:f.iv},key,f.data));
+const show=html=>{document.open();document.write(html);document.close()};
+const ask=()=>{$('f').hidden=false};
+(async()=>{try{const key=await store('readonly',s=>s.get('cle'));if(key){show(await open(key,await load()));return}}catch(e){}ask();load().catch(()=>{})})();
+$('f').addEventListener('submit',async e=>{e.preventDefault();$('b').disabled=true;$('m').textContent='Ouverture…';
+ let f;try{f=await load()}catch{$('m').textContent='Impossible de charger le carnet. Vérifie la connexion Internet puis réessaie.';$('b').disabled=false;return}
+ try{const raw=await crypto.subtle.importKey('raw',new TextEncoder().encode($('p').value.trim().normalize('NFC')),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:f.salt,iterations:ITER},raw,{name:'AES-GCM',length:256},false,['decrypt']);
+  const html=await open(key,f);
+  if($('k').checked)try{await store('readwrite',s=>s.put(key,'cle'))}catch{}
+  show(html);
+ }catch{$('m').textContent='Mot de passe incorrect.';$('b').disabled=false;$('p').select()}
+});
+})();</script></body></html>
